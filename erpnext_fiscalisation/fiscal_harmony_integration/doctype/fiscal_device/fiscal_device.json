@@ -1,0 +1,133 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:branch",
+ "creation": "2026-12-07 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "branch",
+  "enabled",
+  "fiscalise_from",
+  "column_break_dev1",
+  "station",
+  "authentication_section",
+  "api_key",
+  "column_break_dev2",
+  "api_secret",
+  "status_section",
+  "user_profile_id",
+  "column_break_dev3",
+  "last_successful_request"
+ ],
+ "fields": [
+  {
+   "fieldname": "branch",
+   "fieldtype": "Link",
+   "options": "Branch",
+   "label": "Branch",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "description": "Sales Invoices for this branch are fiscalised on this device."
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "fiscalise_from",
+   "fieldtype": "Date",
+   "label": "Fiscalise From",
+   "in_list_view": 1,
+   "description": "Invoices posted before this date are not fiscalised. Set it to the go-live date so the sync backlog is skipped."
+  },
+  {
+   "fieldname": "column_break_dev1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "station",
+   "fieldtype": "Data",
+   "label": "Station",
+   "reqd": 1,
+   "description": "Sent as X-App-Station. Must be unique per device and must not change once fiscalisation has started."
+  },
+  {
+   "fieldname": "authentication_section",
+   "fieldtype": "Section Break",
+   "label": "Authentication"
+  },
+  {
+   "fieldname": "api_key",
+   "fieldtype": "Data",
+   "label": "API Key",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_dev2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "api_secret",
+   "fieldtype": "Password",
+   "label": "API Secret",
+   "read_only": 1
+  },
+  {
+   "fieldname": "status_section",
+   "fieldtype": "Section Break",
+   "label": "Status"
+  },
+  {
+   "fieldname": "user_profile_id",
+   "fieldtype": "Data",
+   "label": "User Profile ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_dev3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_successful_request",
+   "fieldtype": "Datetime",
+   "label": "Last Successful Request",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [
+  {
+   "link_doctype": "Fiscal Signature",
+   "link_fieldname": "fiscal_device"
+  }
+ ],
+ "modified": "2026-12-07 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Fiscal Harmony Integration",
+ "name": "Fiscal Device",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

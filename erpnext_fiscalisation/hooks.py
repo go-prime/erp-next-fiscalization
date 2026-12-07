@@ -46,3 +46,10 @@ fixtures = [
         ],
     }
 ]
+
+scheduler_events = {
+    "cron": {
+        # Resend due signatures and fetch results the webhook has not delivered.
+        "*/5 * * * *": ["erpnext_fiscalisation.fiscalisation.process_queue"],
+    },
+}

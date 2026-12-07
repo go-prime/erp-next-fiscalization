@@ -8,6 +8,9 @@
  "field_order": [
   "section_break_fdhh",
   "endpoint",
+  "application_name",
+  "station",
+  "fiscalise_from",
   "user_profile_id",
   "column_break_ciyx",
   "last_successful_request",
@@ -141,12 +144,32 @@
    "fieldname": "attach_local_print",
    "fieldtype": "Check",
    "label": "Attach Local Print"
+  },
+  {
+   "fieldname": "application_name",
+   "fieldtype": "Data",
+   "label": "Application Name",
+   "default": "ESkill",
+   "description": "Sent as X-Application. Issued by Fiscal Harmony."
+  },
+  {
+   "fieldname": "station",
+   "fieldtype": "Data",
+   "label": "Station",
+   "default": "ERPNext",
+   "description": "Sent as X-App-Station when no Fiscal Device records exist. Must not change once fiscalisation has started."
+  },
+  {
+   "fieldname": "fiscalise_from",
+   "fieldtype": "Date",
+   "label": "Fiscalise From",
+   "description": "Used when no Fiscal Device records exist: invoices posted before this date are not fiscalised. When Fiscal Device records exist, each device's own date is used and only branches with an enabled device are fiscalised."
   }
  ],
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2025-01-20 11:35:44.345131",
+ "modified": "2026-12-07 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Fiscal Harmony Integration",
  "name": "Fiscal Harmony Settings",
