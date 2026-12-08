@@ -14,6 +14,9 @@ from erpnext.selling.doctype.customer.customer import Customer
 from frappe.contacts.doctype.address.address import Address
 from frappe.contacts.doctype.contact.contact import Contact
 from frappe.model.document import Document
+from frappe.utils import add_to_date, now_datetime
+
+from erpnext_fiscalisation.buyers import is_anonymous_buyer
 
 if TYPE_CHECKING:
     from frappe.types import DF
@@ -22,16 +25,25 @@ if TYPE_CHECKING:
     )
 
 
+RETRY_DELAYS_MINUTES = (5, 15, 60, 180, 360)
+"""Wait before each automatic retry; the last value repeats."""
+
+
 class FiscalSignature(Document):
     """This document manages an individual transaction to be posted to Fiscal Harmony."""
 
     if TYPE_CHECKING:
         sales_invoice: DF.Link
+        status: DF.Literal["Queued", "Submitted", "Fiscalised", "Failed", "Rejected", "Cancelled"]
+        fiscal_device: DF.Link | None
         fdms_url: DF.Data
         is_retry: DF.Check
-        error: DF.Data
+        error: DF.SmallText
         fiscal_harmony_id: DF.Data
         fiscal_harmony_filename: DF.Data
+        attempts: DF.Int
+        next_attempt_at: DF.Datetime | None
+        submitted_at: DF.Datetime | None
         bypass_tin: DF.Check
 
     @frappe.whitelist()
@@ -51,14 +63,7 @@ class FiscalSignature(Document):
                 title="Fiscal Harmony Signature Processing",
             )
 
-        if "System Manager" not in frappe.get_roles():
-            frappe.throw(
-                (
-                    "You do not have access to retry fiscalisation. "
-                    "Please contact system admin to proceed."
-                ),
-                title="Authorisation Error",
-            )
+        _require_system_manager()
 
         fiscal_settings: FiscalHarmonySettings = frappe.get_doc(
             "Fiscal Harmony Settings"
@@ -69,30 +74,92 @@ class FiscalSignature(Document):
     def retry_fiscalisation(self):
         """Retry fiscalisation of the linked document."""
 
-        if not self.is_retry:
+        if self.status not in ("Failed", "Rejected"):
             frappe.throw(
                 (
-                    "This signature can't be resubmitted, it has either been fiscalised or there "
-                    "is an unrecoverable error. Check document details."
+                    "Only a failed or rejected signature can be resubmitted. "
+                    "Check document details."
                 ),
                 title="Fiscal Harmony Signature Processing",
             )
 
-        if "System Manager" not in frappe.get_roles():
-            frappe.throw(
-                (
-                    "You do not have access to retry fiscalisation. "
-                    "Please contact system admin to proceed."
-                ),
-                title="Authorisation Error",
+        _require_system_manager()
+
+        self.fiscalise()
+
+    def fiscalise(self):
+        """Send the linked document to Fiscal Harmony, unless its invoice was cancelled."""
+
+        if frappe.db.get_value("Sales Invoice", self.sales_invoice, "docstatus") != 1:
+            self.status = "Cancelled"
+            self.is_retry = 0
+            self.next_attempt_at = None
+            self.save(ignore_permissions=True)
+            return
+
+        fiscal_settings: FiscalHarmonySettings = frappe.get_doc(
+            "Fiscal Harmony Settings"
+        )
+        fiscal_settings.fiscalise_transaction(self)
+
+    def mark_submitted(self, request_id: str):
+        """Record that Fiscal Harmony accepted the request and is signing it."""
+
+        self.status = "Submitted"
+        self.fiscal_harmony_id = request_id
+        self.submitted_at = now_datetime()
+        self.attempts = (self.attempts or 0) + 1
+        self.is_retry = 0
+        self.error = ""
+        self.next_attempt_at = None
+
+    def mark_failed(self, error: str):
+        """Record a failed attempt and when to try again."""
+
+        self.attempts = (self.attempts or 0) + 1
+        self.status = "Failed"
+        self.is_retry = 1
+        self.error = error
+        delay = RETRY_DELAYS_MINUTES[min(self.attempts, len(RETRY_DELAYS_MINUTES)) - 1]
+        self.next_attempt_at = add_to_date(now_datetime(), minutes=delay)
+
+    def apply_result(self, result: dict):
+        """Record a result from the webhook or a status check, and save.
+
+        Args:
+            result (dict): One StatusRequest item: RequestId, Success, QrData, Error and
+                FiscalInvoicePdf."""
+
+        qr_data = result.get("QrData")
+        if qr_data:
+            self.fdms_url = qr_data.get("QrCodeUrl")
+            self.verification_code = qr_data.get("VerificationCode")
+            self.fiscal_day = qr_data.get("FiscalDay")
+            self.device_id = qr_data.get("DeviceId")
+            self.invoice_number = qr_data.get("InvoiceNumber")
+            self.status = "Fiscalised"
+            self.is_retry = 0
+            self.error = ""
+
+        elif result.get("Success") is False:
+            self.status = "Rejected"
+            self.is_retry = 1
+            self.error = result.get("Error") or "Rejected by Fiscal Harmony."
+
+        if result.get("Error") and not qr_data:
+            self.error = result["Error"]
+
+        self.fiscal_harmony_filename = result.get("FiscalInvoicePdf") or self.fiscal_harmony_filename
+        self.save(ignore_permissions=True)
+
+        if qr_data and self.fiscal_harmony_filename:
+            frappe.enqueue_doc(
+                "Fiscal Signature",
+                self.name,
+                "download_or_generate_pdf",
+                queue="long",
+                enqueue_after_commit=True,
             )
-
-        self.__fiscalise()
-
-    def after_insert(self):
-        """Processes the signature after insertion."""
-
-        self.__fiscalise()
 
     @frappe.whitelist()
     def download_or_generate_pdf(self):
@@ -162,14 +229,6 @@ class FiscalSignature(Document):
 
         return self.__get_invoice_data(transaction)
 
-    def __fiscalise(self):
-        """Submit the signature details for fiscalisation."""
-
-        fiscal_settings: FiscalHarmonySettings = frappe.get_doc(
-            "Fiscal Harmony Settings"
-        )
-        fiscal_settings.fiscalise_transaction(self)
-
     def __get_invoice_data(self, transaction: SalesInvoice) -> dict[str,]:
         """Generate the invoice data payload.
 
@@ -188,7 +247,6 @@ class FiscalSignature(Document):
             "Reference": transaction.po_no,
             "IsDiscounted": bool(transaction.is_discounted),
             "IsTaxInclusive": _get_tax_inclusive(transaction),
-            "BuyerContact": buyer_contact,
             "Date": self.__create_timestamp(
                 transaction.posting_date,
                 transaction.posting_time,
@@ -198,8 +256,10 @@ class FiscalSignature(Document):
             "TotalTax": round(transaction.total_taxes_and_charges, 2),
             "Total": round(transaction.grand_total, 2),
             "CurrencyCode": transaction.currency,
-            "IsRetry": bool(self.is_retry),
+            "IsRetry": bool(self.attempts),
         }
+        if buyer_contact:
+            data["BuyerContact"] = buyer_contact
 
         return data
 
@@ -221,7 +281,6 @@ class FiscalSignature(Document):
             "OriginalInvoiceId": transaction.return_against,
             "Reference": transaction.return_reason,
             "IsTaxInclusive": _get_tax_inclusive(transaction),
-            "BuyerContact": buyer_contact,
             "Date": self.__create_timestamp(
                 transaction.posting_date,
                 transaction.posting_time,
@@ -231,8 +290,10 @@ class FiscalSignature(Document):
             "TotalTax": round(abs(transaction.total_taxes_and_charges), 2),
             "Total": round(abs(transaction.grand_total), 2),
             "CurrencyCode": transaction.currency,
-            "IsRetry": bool(self.is_retry),
+            "IsRetry": bool(self.attempts),
         }
+        if buyer_contact:
+            data["BuyerContact"] = buyer_contact
 
         return data
 
@@ -319,7 +380,7 @@ class FiscalSignature(Document):
 
         return line_items
 
-    def __get_buyer_contact(self, transaction: SalesInvoice) -> dict[str]:
+    def __get_buyer_contact(self, transaction: SalesInvoice) -> dict[str] | None:
         """Returns a dictionary detailing the customer information.
 
         Args:
@@ -327,6 +388,9 @@ class FiscalSignature(Document):
 
         Returns:
             dict[str]: A dictionary detailing the customer contact information."""
+
+        if is_anonymous_buyer(transaction):
+            return None
 
         customer: Customer = frappe.get_doc("Customer", transaction.customer)
         customer_names = transaction.customer_name.split(r" t/a ")
