@@ -1,11 +1,13 @@
 """Decide whether an invoice's buyer is sent to Fiscal Harmony.
 
-All BuyerContact fields are optional, so a walk-in sale can be fiscalised with no buyer at
-all. Other apps say which customers are walk-ins through the hook below, in their hooks.py:
+Every field in BuyerContact is optional, so a walk-in sale is fiscalised with an empty
+BuyerContact (Fiscal Harmony still requires the object itself). Other apps say which
+customers are walk-ins through the hook below, in their hooks.py:
 
     fiscal_harmony_anonymous_buyer = ["my_app.fiscal.is_walk_in"]
 
-Each function receives the Sales Invoice and returns True when the buyer must be left out.
+Each function receives the Sales Invoice and returns True when the buyer's details must
+be left out.
 """
 
 import frappe

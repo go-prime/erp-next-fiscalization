@@ -257,9 +257,9 @@ class FiscalSignature(Document):
             "Total": round(transaction.grand_total, 2),
             "CurrencyCode": transaction.currency,
             "IsRetry": bool(self.attempts),
+            # Fiscal Harmony requires the object even though every field in it is optional.
+            "BuyerContact": buyer_contact or {},
         }
-        if buyer_contact:
-            data["BuyerContact"] = buyer_contact
 
         return data
 
@@ -291,9 +291,9 @@ class FiscalSignature(Document):
             "Total": round(abs(transaction.grand_total), 2),
             "CurrencyCode": transaction.currency,
             "IsRetry": bool(self.attempts),
+            # Fiscal Harmony requires the object even though every field in it is optional.
+            "BuyerContact": buyer_contact or {},
         }
-        if buyer_contact:
-            data["BuyerContact"] = buyer_contact
 
         return data
 
@@ -390,7 +390,7 @@ class FiscalSignature(Document):
             dict[str]: A dictionary detailing the customer contact information."""
 
         if is_anonymous_buyer(transaction):
-            return None
+            return {}
 
         customer: Customer = frappe.get_doc("Customer", transaction.customer)
         customer_names = transaction.customer_name.split(r" t/a ")
