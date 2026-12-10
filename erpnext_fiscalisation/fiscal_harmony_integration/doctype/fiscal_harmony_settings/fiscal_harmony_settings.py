@@ -442,12 +442,14 @@ class FiscalHarmonySettings(Document):
         except requests.RequestException as exc:
             log_data["status"] = "Failure"
             log_data["response_status_code"] = 0
+            log_data["response"] = "(no response)"
             log_data["error_details"] = str(exc)
             fh_log(log_data)
             return None, str(exc)
 
         log_data["response_status_code"] = response.status_code
-        log_data["response"] = response.text if log_response else ""
+        # The log's response field is mandatory, so say why a body was left out.
+        log_data["response"] = response.text if log_response else "(response body not logged)"
         if response.ok:
             log_data["status"] = "Success"
             mark_successful_request(credentials.device)
